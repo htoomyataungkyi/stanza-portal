@@ -1,6 +1,10 @@
 // Usage: node tests/walkthrough-scene.test.cjs /path/model.json /path/node_modules/three
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),path=require('node:path');
 (async()=>{
+if(!process.argv[2]||!process.argv[3]){
+ console.log('Skipping 3D scene checks: pass /path/model.json and /path/node_modules/three');
+ return;
+}
 const root=process.argv[3],THREE=require(root);const {RoundedBoxGeometry}=await import('file://'+path.join(root,'examples/jsm/geometries/RoundedBoxGeometry.js'));
 let frame,now=0,lastScene,lastCamera;
 class Element{constructor(tag){this.tag=tag;this.children=[];this.events={};this.clientWidth=1000;this.clientHeight=560;this.isConnected=true;this.style={};}append(...x){this.children.push(...x);}replaceChildren(...x){this.children=x;}setAttribute(){}addEventListener(n,f){(this.events[n]??=[]).push(f);}removeEventListener(){}getContext(){return new Proxy({},{get:(o,k)=>o[k]??(()=>{})});}focus(){}click(){(this.events.click||[]).forEach(f=>f({}));}}

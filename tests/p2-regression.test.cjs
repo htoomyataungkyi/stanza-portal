@@ -23,10 +23,10 @@ const sb = {
  },
  storage:{from:()=>({createSignedUrls:async()=>({data:[],error:null}),createSignedUrl:async()=>{signCalls++;return signResponder();}})}
 };
-const context={window:{STANZA_CONFIG:{},supabase:{createClient:()=>sb}},document:{addEventListener:(name,fn)=>{listeners[name]=fn;},getElementById:(id)=>id==='app'?root:null,querySelector:()=>null},setTimeout,clearTimeout,console};
+const context={window:{STANZA_CONFIG:{},supabase:{createClient:()=>sb}},document:{addEventListener:(name,fn)=>{listeners[name]=fn;},getElementById:(id)=>id==='app'?root:null,querySelector:()=>null},setTimeout,clearTimeout,console,fetch:async()=>({ok:true,status:206})};
 const instrumented=source.replace('  boot();\n})();', `  window.qa={saveRow,grantMemberAccess,loadProjectData,projectLoadStateHtml,pageHtml,urlFor,openPdf,loadMembers,accessHtml,pillTone,sidebar,
  UI,SIGNED,WRITE_ACTIONS,
- setup(me={kind:'staff',status:'active',role:'managing_director',id:'manager'}){ME=me;PROJECTS=[{id:'project',name:'Test project',code:'QA'}];UI.projectId='project';UI.screen='loading';UI.previewClient=false;UI.dataLoading=false;UI.dataErrors=[];UI.page='overview';D={};SIGNED.clear();},
+ setup(me={kind:'staff',status:'active',role:'product_owner',id:'manager'}){ME=me;PROJECTS=[{id:'project',name:'Test project',code:'QA'}];UI.projectId='project';UI.screen='loading';UI.previewClient=false;UI.dataLoading=false;UI.dataErrors=[];UI.page='overview';D={};SIGNED.clear();},
  data(value){if(value)D=value;return D;}};\n})();`);
 vm.runInNewContext(instrumented,context);
 const q=context.window.qa;
@@ -96,16 +96,25 @@ function check(value,message){assert(value,message);count++;}
  await q.openPdf('pdf');
  check(q.UI.pdfView.url==='https://example.invalid/fresh','PDF obtains fresh link');
  const signedBefore=signCalls;await q.openPdf('pdf');
- check(signCalls===signedBefore,'Valid cache is reused');
+ check(signCalls===signedBefore+1,'Preview always mints a fresh signed link');
  q.SIGNED.set('project/doc.pdf',{url:'https://example.invalid/near-expiry',expires:Date.now()+30000});
- await q.openPdf('pdf');check(signCalls===signedBefore+1,'Near-expiry link refreshed');
+ await q.openPdf('pdf');check(signCalls===signedBefore+2,'Near-expiry preview still refreshes');
  q.SIGNED.clear();signResponder=()=>({error:{message:'denied'}});await q.openPdf('pdf');
- check(q.UI.pdfView===null&&q.UI.banner.type==='error','Failed signing has explicit feedback');
- q.data().files[0].deleted_at='2026-09-05';await q.openPdf('pdf');
+ check(q.UI.pdfView&&q.UI.pdfView.failed,'Failed signing has explicit feedback');
+ q.UI.pdfView=null;q.data().files[0].deleted_at='2026-09-05';await q.openPdf('pdf');
  check(q.UI.pdfView===null,'Deleted file cannot preview');
 
  q.setup();responder=()=>({error:{message:'permission'}});await q.loadMembers();
  check(q.accessHtml().includes('data-action="retry-members"'),'Access load errors offer retry');
+ q.setup({kind:'staff',status:'active',role:'managing_director',id:'md'});
+ responder=(query)=>query.table==='project_members'
+   ? {data:[{user_id:'client',granted_at:'2026-09-01'}]}
+   : {data:[{id:'client',full_name:'Pat',email:'pat@example.invalid',kind:'client',username:null}]};
+ await q.loadMembers();
+ q.UI.page='access';
+ check((q.data().__members||[]).length===1,'View-only director can read the access list');
+ check(q.accessHtml().includes('Pat'),'View-only director sees member names');
+ await assert.rejects(()=>q.saveRow('documents',{name:'Doc',uploaded_at:'2026-09-05'},'row'),/permission/);count++;
  check(q.pillTone('Partially Paid')==='warn','Partial payment has warning status');
  check(q.pillTone('Overdue')==='danger','Overdue has danger status');
  console.log(`${count} P2 regression checks passed`);

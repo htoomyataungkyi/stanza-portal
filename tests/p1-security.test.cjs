@@ -17,7 +17,8 @@ let checks=0;
 for(const role of ['managing_director','product_owner','project_manager','designer','finance','qs','sales','system_admin','subcontractor']) {
  for(const [resource,roles] of Object.entries(matrix)) for(const op of ['INSERT','UPDATE','DELETE']) {
   q.set({kind:'staff',status:'active',role});
-  const expected=['managing_director','product_owner'].includes(role)||roles.includes(role)||(resource==='site_media'&&op==='INSERT'&&role==='subcontractor');
+  const companyWriter=['product_owner','system_admin'].includes(role);
+  const expected=role!=='managing_director'&&(companyWriter||roles.includes(role)||(resource==='site_media'&&op==='INSERT'&&role==='subcontractor'));
   assert.equal(q.canEdit(resource,op),expected,`${role}/${resource}/${op}`);checks++;
   q.set({kind:'staff',status:'disabled',role});assert.equal(q.canEdit(resource,op),false);checks++;
   q.set({kind:'staff',status:'active',role},true);assert.equal(q.canEdit(resource,op),false);checks++;
