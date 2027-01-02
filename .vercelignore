@@ -1,0 +1,11 @@
+# Operational files stay in git, but must not be published on the live site.
+*.sql
+tests/
+security/
+features/
+patches/
+docs/
+tools/
+walkthrough-viewer.source.js
+app-base.css
+app-base-5.css
