@@ -594,7 +594,8 @@
   }
 
   async function loadSettings() {
-    const { data } = await SB.from("portal_settings").select("*").eq("id", 1).maybeSingle();
+    const { data, error } = await SB.from("portal_settings").select("*").eq("id", 1).maybeSingle();
+    if (error) throw error;
     SETTINGS = data || {};
   }
 
@@ -1056,15 +1057,21 @@
       return render();
     }
     UI.busy = true; UI.authError = null; render();
-    const { error } = who.indexOf("@") !== -1
-      ? await SB.auth.signInWithPassword({ email: who.toLowerCase(), password })
-      : await signInByUsername(who.toLowerCase(), password);
-    UI.busy = false;
-    if (error) {
-      UI.authError = "That sign-in and password don't match an account.";
+    try {
+      const { error } = who.indexOf("@") !== -1
+        ? await SB.auth.signInWithPassword({ email: who.toLowerCase(), password })
+        : await signInByUsername(who.toLowerCase(), password);
+      UI.busy = false;
+      if (error) {
+        UI.authError = "That sign-in and password don't match an account.";
+        return render();
+      }
+      await enterApp();
+    } catch (err) {
+      UI.busy = false;
+      UI.authError = "Sign-in failed. Please try again.";
       return render();
     }
-    await enterApp();
   }
 
   async function doSendReset() {
@@ -1816,9 +1823,15 @@
       </div>`;
   }
 
+  function canReadAccessList() {
+    return canEdit("project_members") || (isViewOnly() && hasRole(["managing_director"]));
+  }
+
   async function loadMembers() {
     UI.memberError = false;
-    if (!canEdit("project_members") || !UI.projectId) { D.__members = []; return; }
+    // View-only directors can open Project Access, so they must also be
+    // allowed to load the list. canEdit() is false for them on purpose.
+    if (!canReadAccessList() || !UI.projectId) { D.__members = []; return; }
     try {
       const { data: mem, error } = await SB.from("project_members").select("*").eq("project_id", UI.projectId).is("revoked_at", null);
       if (error) throw error;
@@ -2626,18 +2639,27 @@
           const ff = document.getElementById("row-form");
           const d = readFields(ff, NEW_PROJECT_FIELDS);
           if (!d.name || !d.code) return setBanner("error", "A project needs a name and a code.");
+          if (!canEdit("projects")) return setBanner("error", "You do not have permission to create a project.");
           UI.busy = true; render();
           let clientId = null;
           if (d.client_company) {
             const { data: c, error: ce } = await SB.from("clients")
               .insert({ company_name: d.client_company }).select().single();
-            if (ce) { UI.busy = false; return setBanner("error", ce.message); }
+            if (ce) {
+              UI.busy = false;
+              if (UI.modal) { UI.modal.draft = d; UI.modal.saveError = ce.message; }
+              return render();
+            }
             clientId = c.id;
           }
           const { data: proj, error } = await SB.from("projects")
             .insert({ name: d.name, code: d.code, client_id: clientId }).select().single();
-          UI.busy = false; UI.modal = null;
-          if (error) return setBanner("error", error.message);
+          UI.busy = false;
+          if (error) {
+            if (UI.modal) { UI.modal.draft = d; UI.modal.saveError = error.message; }
+            return render();
+          }
+          UI.modal = null;
           await loadProjects();
           UI.projectId = proj.id;
           await loadProjectData();
@@ -2818,13 +2840,20 @@
 
   async function enterApp() {
     UI.screen = "loading"; render();
-    const ok = await loadMe();
-    if (!ok) { UI.screen = "login"; return render(); }
-    await Promise.all([loadProjects(), loadSettings()]);
-    await loadProjectData();
-    UI.screen = "app"; UI.page = "overview";
-    render();
-    startAutoRefresh();
+    try {
+      const ok = await loadMe();
+      if (!ok) { UI.screen = "login"; return render(); }
+      await Promise.all([loadProjects(), loadSettings()]);
+      await loadProjectData();
+      UI.screen = "app"; UI.page = "overview";
+      render();
+      startAutoRefresh();
+    } catch (err) {
+      stopAutoRefresh();
+      UI.screen = "login";
+      UI.authError = (err && err.message) || "The portal could not be loaded. Please try again.";
+      render();
+    }
   }
 
   async function boot() {
@@ -2832,11 +2861,17 @@
     SB.auth.onAuthStateChange((event) => {
       if (event === "PASSWORD_RECOVERY") { UI.screen = "reset"; UI.authError = null; render(); }
     });
-    const { data: { session } } = await SB.auth.getSession();
-    const hash = window.location.hash || "";
-    if (/type=recovery/.test(hash)) { UI.screen = "reset"; return render(); }
-    if (session) return enterApp();
-    UI.screen = "login"; render();
+    try {
+      const { data: { session } } = await SB.auth.getSession();
+      const hash = window.location.hash || "";
+      if (/type=recovery/.test(hash)) { UI.screen = "reset"; return render(); }
+      if (session) return enterApp();
+      UI.screen = "login"; render();
+    } catch (err) {
+      UI.screen = "login";
+      UI.authError = "The portal could not be loaded. Please try again.";
+      render();
+    }
   }
 
   boot();

@@ -1,14 +1,17 @@
 /* Stanza Client Portal — service worker
    Caches the app shell so the login screen and chrome still open offline.
    API / Supabase traffic is never cached. */
-const CACHE = "stanza-shell-v1";
+const CACHE = "stanza-shell-v2";
 const SHELL = [
   "/",
   "/index.html",
   "/app.css",
+  "/progress.css",
+  "/mobile.css",
   "/app.js",
   "/config.js",
   "/supabase.js",
+  "/walkthrough-viewer.js",
   "/logo-mark.png",
   "/logo.png",
   "/manifest.webmanifest",
